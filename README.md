@@ -2,6 +2,12 @@
 
 # Pinball Fantasies: Encore!
 
+> **Nintendo Switch port (homebrew)** — this fork adds a native Switch build
+> (libnx, `.nro` for hbmenu, GLES via Mesa/nouveau, audren audio, Joy-Con/Pro Controller
+> input, table selection without F-keys). Build notes and controls in [SWITCH.md](SWITCH.md).
+> Tested on a Switch v1 with Atmosphère 1.12.2 / FW 22.5. Original project by
+> [Pedro Catalão](https://github.com/pedrocatalao/pinball-fantasies-encore).
+
 [![macOS](https://github.com/pedrocatalao/pinball-fantasies-encore/actions/workflows/macos.yml/badge.svg)](https://github.com/pedrocatalao/pinball-fantasies-encore/actions/workflows/macos.yml)
 [![Linux](https://github.com/pedrocatalao/pinball-fantasies-encore/actions/workflows/linux.yml/badge.svg)](https://github.com/pedrocatalao/pinball-fantasies-encore/actions/workflows/linux.yml)
 [![Windows](https://github.com/pedrocatalao/pinball-fantasies-encore/actions/workflows/windows.yml/badge.svg)](https://github.com/pedrocatalao/pinball-fantasies-encore/actions/workflows/windows.yml)
