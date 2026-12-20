@@ -1,6 +1,8 @@
 #include "game/App.h"
 
+#ifndef __SWITCH__
 #include <SDL3/SDL.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -54,7 +56,12 @@ void startLog(const std::filesystem::path& dir) {
   char stamp[32];
   std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
   const std::string_view version = thisRelease().empty() ? "dev" : thisRelease();
-  log::info("Pinball Fantasies: Encore! " + std::string(version) + " on " + SDL_GetPlatform() + ", started " + stamp);
+#ifdef __SWITCH__
+  const char* platform = "Nintendo Switch";
+#else
+  const char* platform = SDL_GetPlatform();
+#endif
+  log::info("Pinball Fantasies: Encore! " + std::string(version) + " on " + platform + ", started " + stamp);
 }
 
 
@@ -131,8 +138,12 @@ void putArrow(Framebuffer& fb, int x, int y, u8 index) {
 }
 
 std::filesystem::path executableDir() {
+#ifdef __SWITCH__
+  return std::filesystem::path("romfs:");
+#else
   const char* base = SDL_GetBasePath();
   return base ? std::filesystem::path(base) : std::filesystem::current_path();
+#endif
 }
 
 /// Whether there is something at the path; what cannot be looked at is not there. On Windows a
@@ -165,6 +176,7 @@ std::optional<RgbaImage> readPicture(const std::filesystem::path& path, std::str
   return std::nullopt;
 }
 
+#ifndef __SWITCH__
 /// The keys the game understands, from SDL key codes (the original layout: Shift, Ctrl or
 /// Alt for the flippers, Space to nudge, Down to pull the plunger, F1-F4 for the tables).
 Key keyFor(SDL_Keycode k) {
@@ -190,6 +202,7 @@ Key keyFor(SDL_Keycode k) {
   if (k >= SDLK_A && k <= SDLK_Z) return static_cast<Key>(static_cast<int>(Key::A) + static_cast<int>(k - SDLK_A));
   return Key::None;
 }
+#endif
 
 }  // namespace
 
@@ -198,11 +211,13 @@ App::App(AppOptions options) : options_(std::move(options)), frame_(640, 480) {}
 bool App::init() {
   // Who this is, for the system: on Linux the identifier is the window's app id, which is how
   // the desktop matches the window to its menu entry and icon (see packaging/linux).
+#ifndef __SWITCH__
   SDL_SetAppMetadata("Pinball Fantasies: Encore!", nullptr, "org.encore.pinball-fantasies");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
     log::error(std::string("SDL_Init: ") + SDL_GetError());
     return false;
   }
+#endif
   // Portable (a portable.txt beside the program) is read first: the system's folder is then
   // not so much as made.
   portable_ = portableMode();
@@ -211,6 +226,7 @@ bool App::init() {
   if (portable_) log::info("portable: the game's things are in " + saveDir_.string());
   discardStaleMove(saveDir_);
   shaderDir_ = executableDir() / "shaders";
+#ifndef __SWITCH__
   // Whether the server has newer HD pictures is asked at once, so that the answer is usually
   // there by the time the question could be put.
   if (!options_.hdDir && !options_.video && !options_.screenshot)
@@ -228,10 +244,12 @@ bool App::init() {
       if (!release) log::info("new release: no word from the server (" + error + ")");
       return release;
     });
+#endif
 
   if (!window_.create("Pinball Fantasies: Encore!", 640 * std::max(1, options_.windowScale) / 2,
                       480 * std::max(1, options_.windowScale) / 2))
     return false;
+#ifndef __SWITCH__
   // Fullscreen or in a window, as it was left last time, unless told otherwise.
   {
     const auto saved = file::readAll(saveDir_ / "fullscreen.txt");
@@ -250,6 +268,7 @@ bool App::init() {
       log::info("fullscreen reached in " + std::to_string(waited.count()) + " ms");
     }
   }
+#endif
   // The window's context is current from here, so the driver can be asked for its functions.
   if (!loadGlFunctions()) {
     log::error("this computer's OpenGL is missing what the renderer needs (4.1 core)");
@@ -261,6 +280,7 @@ bool App::init() {
     const auto saved = file::readAll(saveDir_ / "crt.txt");
     setCrt(options_.crt.value_or(saved && !saved->empty() && (*saved)[0] == '1'));
   }
+#ifndef __SWITCH__
   // A trial: files offered on the first run and unpacked where this version keeps what is
   // its own -- the same folder as PINBALL.CFG, the high scores and the remembered settings,
   // whatever the platform calls it. Turning the offer down ends the game.
@@ -283,6 +303,7 @@ bool App::init() {
             [this](double seconds) { drawWaiting(seconds, "DOWNLOADING GAME FILES"); }))
       return false;
   }
+#endif
   // The game files are looked for only once the download above has had its say, so that a
   // first start can fetch what it offers before anything of the original is asked for.
   const auto dataDir = locateGameData(options_.dataDir);
@@ -324,9 +345,11 @@ bool App::init() {
     if (options_.trail) setBallTrail(*options_.trail);
   }
   sound_ = audio_.open(48000);
+#ifndef __SWITCH__
   // Whatever could not be sent last time goes now.
   sender_ = std::make_unique<ScoreSender>(saveDir_);
   sender_->send();
+#endif
 
   if (!options_.replays.empty() && openReplay(options_.replays[0])) {
     nextReplay_ = 1;
@@ -590,6 +613,11 @@ bool App::recordingOver() {
 /// A drawn frame, to the clip being filmed: raw pixels down a pipe to ffmpeg, which makes the
 /// file, so every frame is in it however long the drawing took.
 void App::captureFrame(int width, int height) {
+#ifdef __SWITCH__
+  (void)width;
+  (void)height;
+  return;
+#else
   if (!clip_) {
     std::error_code ec;
     std::filesystem::create_directories(*options_.video, ec);
@@ -616,15 +644,21 @@ void App::captureFrame(int width, int height) {
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, clipFrame_.data());
   std::fwrite(clipFrame_.data(), 1, clipFrame_.size(), clip_);
+#endif
 }
 
 void App::endClip() {
+#ifdef __SWITCH__
+  clip_ = nullptr;
+  return;
+#else
 #ifdef _WIN32
   _pclose(clip_);
 #else
   pclose(clip_);
 #endif
   clip_ = nullptr;
+#endif
 }
 
 /// Every game is played on a table of its own, made as the key that starts it is pressed, so
@@ -671,16 +705,19 @@ void App::saveRecording() {
     return;
   }
   log::info("recorded: " + path.string());
+#ifndef __SWITCH__
   if (table_->sendOnline() && sender_) {
     sender_->queue(path);
     sender_->send();
   }
+#endif
 }
 
 /// What belongs to the window rather than to the game, on every screen, the questions before the
 /// game included: fullscreen on F11 (and Command+F on a Mac, as Windows keeps Windows+F for
 /// itself), and fullscreen remembered for next time however it came about -- the key, or the
 /// system's own button on the title bar. True when the event was one of these.
+#ifndef __SWITCH__
 bool App::windowEvent(const SDL_Event& e) {
   if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
       (e.key.key == SDLK_F11 || (e.key.key == SDLK_F && (e.key.mod & SDL_KMOD_GUI)))) {
@@ -696,7 +733,9 @@ bool App::windowEvent(const SDL_Event& e) {
   }
   return false;
 }
+#endif
 
+#ifndef __SWITCH__
 void App::handleKey(const SDL_Event& e) {
   if (e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_KEY_UP) return;
   if (e.key.repeat) return;
@@ -713,21 +752,23 @@ void App::handleKey(const SDL_Event& e) {
     setBalancedSound(!balancedSound_);
     return;
   }
-  // While paused, beside the lamps on F7: the ball's trail, for looking at it either way.
-  if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F8 && table_ && table_->paused()) {
+  const Key k = keyFor(e.key.key);
+  if (k == Key::None) return;
+  handleKeyEvent(k, e.type == SDL_EVENT_KEY_DOWN);
+}
+#endif
+
+void App::handleKeyEvent(Key k, bool down) {
+  if (k == Key::None) return;
+  if (down && k == Key::F8 && table_ && table_->paused()) {
     setBallTrail(!ballTrail_);
     return;
   }
-  // And beside the pause's options (A, S, M, R): the dot display above the table or below it.
-  // The viewer's, like the trail: not one of the game's keys, and not in its recording.
-  if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_D && table_ && table_->paused()) {
+  if (down && k == Key::D && table_ && table_->paused()) {
     setDotMatrixTop(!dotMatrixTop_);
     table_->say(dotMatrixTop_ ? "DOT MATRIX TOP" : "DOT MATRIX BOTTOM");
     return;
   }
-  const Key k = keyFor(e.key.key);
-  if (k == Key::None) return;
-  const bool down = e.type == SDL_EVENT_KEY_DOWN;
   if (table_ && replaying_) {
     // The recording plays the table; Escape stops it and goes back to the menu.
     if (down && k == Key::Escape) openIntro(tableIndex_);
@@ -821,6 +862,10 @@ bool App::askToDownload() {
 /// arrows or Tab move between them, Enter or Space takes the one chosen, Y and N answer at
 /// once, Escape (or closing the window) is no.
 bool App::askYesNo(std::span<const std::string_view> lines) {
+#ifdef __SWITCH__
+  (void)lines;
+  return false;
+#else
   bool yes = true;
   for (;;) {
     SDL_Event event;
@@ -871,6 +916,7 @@ bool App::askYesNo(std::span<const std::string_view> lines) {
     window_.swap();
     SDL_Delay(16);
   }
+#endif
 }
 
 /// While a set of pictures is being fetched: a line of text and a ring of dots turning, in
@@ -914,6 +960,9 @@ std::string megabytes(u64 bytes) { return std::to_string(std::max<u64>(1, (bytes
 /// down, a version is not offered again. False only when the window was closed meanwhile.
 bool App::offerArt() {
   if (options_.hdDir) return true;
+#ifdef __SWITCH__
+  return true;
+#else
   auto have = installedArt(saveDir_);
   if (have) artDir_ = have->dir;
   if (!artCheck_.valid() || askFont_.width == 0) return true;
@@ -1000,12 +1049,16 @@ bool App::offerArt() {
   }
   if (auto now = installedArt(saveDir_)) artDir_ = now->dir;
   return true;
+#endif
 }
 
 /// A release newer than this one: what it brings, and whether to open its page. Asked once for
 /// each version, whatever the answer; the game does not update itself. False when the page was
 /// opened, which ends the game, so that the new version can be put in its place.
 bool App::offerRelease() {
+#ifdef __SWITCH__
+  return true;
+#else
   if (!releaseCheck_.valid() || askFont_.width == 0) return true;
   // The question about the pictures has usually given it all the time it needs.
   if (releaseCheck_.wait_for(std::chrono::seconds(1)) != std::future_status::ready) return true;
@@ -1032,6 +1085,7 @@ bool App::offerRelease() {
     return true;
   }
   return false;
+#endif
 }
 
 void App::render() {
@@ -1087,7 +1141,51 @@ int App::run() {
     const auto start = clock::now();
     auto last = start;
     double reloadTimer = 0;
+    std::vector<SwitchKeyEvent> switchEvents_;
+    bool initialsPrompted = false;
+    std::array<u8, 3> pendingInitials{};
+    int pendingInitialsIndex = 0;
     while (running_) {
+#ifdef __SWITCH__
+      if (table_ && !replaying_) {
+        if (table_->askingName()) {
+          if (!initialsPrompted) {
+            std::array<u8, 3> initials{};
+            if (SwitchInput::promptInitials(initials)) {
+              for (int i = 0; i < 3; ++i) {
+                u8 c = initials[i];
+                if (c >= 'a' && c <= 'z') c = static_cast<u8>(c - 'a' + 'A');
+                pendingInitials[i] = (c >= 'A' && c <= 'Z') ? c : static_cast<u8>('A');
+              }
+            } else {
+              pendingInitials = {'A', 'A', 'A'};
+            }
+            pendingInitialsIndex = 0;
+            initialsPrompted = true;
+          }
+          if (pendingInitialsIndex < 3) {
+            const u8 c = pendingInitials[pendingInitialsIndex++];
+            const Key k = static_cast<Key>(static_cast<int>(Key::A) + (c - 'A'));
+            table_->key(k, true);
+            table_->key(k, false);
+          }
+        } else {
+          initialsPrompted = false;
+          pendingInitialsIndex = 0;
+        }
+        if (table_->askingOnline()) {
+          table_->key(Key::N, true);
+          table_->key(Key::N, false);
+        }
+      }
+      const bool menu = !table_;
+      switchInput_.poll(table_ && table_->paused(), menu, switchEvents_);
+      for (const auto& ev : switchEvents_) {
+        if (menu && ev.down && ev.key == Key::P) running_ = false;  // + quits from the menu only
+        handleKeyEvent(ev.key, ev.down);
+      }
+      switchEvents_.clear();
+#else
       SDL_Event e;
       while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT) running_ = false;
@@ -1102,6 +1200,7 @@ int App::run() {
         if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) openReplay(e.drop.data);
         handleKey(e);
       }
+#endif
       const auto nowT = clock::now();
       // Filming, every drawn frame is one of the game's, however long it takes; and what comes
       // before the part filmed is played through without being drawn.
@@ -1112,8 +1211,12 @@ int App::run() {
       if (options_.video)
         while (running_ && replaying_ && replayFrame_ < static_cast<u32>(options_.videoFrom * 60)) update(kFrame);
       update(dt);
+#ifndef __SWITCH__
       systemKeys(table_ && !replaying_ && !table_->waiting() && !table_->paused() &&
                  (SDL_GetWindowFlags(window_.handle()) & SDL_WINDOW_INPUT_FOCUS) != 0);
+#else
+      systemKeys(false);
+#endif
       if (options_.stats) {
         using ms = std::chrono::duration<double, std::milli>;
         stats_.update += ms(clock::now() - beforeUpdate).count();
@@ -1142,14 +1245,18 @@ int App::run() {
     systemKeys(false);
     reportError(e.what());
     audio_.close();
+#ifndef __SWITCH__
     SDL_Quit();
+#endif
     return 1;
   }
   if (clip_) endClip();
   systemKeys(false);
   audio_.setSource({});
   audio_.close();
+#ifndef __SWITCH__
   SDL_Quit();
+#endif
   return 0;
 }
 
@@ -1170,6 +1277,11 @@ void App::systemKeys(bool off) {
 /// open and nothing being sent. Should it fail, nothing has moved, and the options say so
 /// (PORTABLE: ERROR) the next time they are opened; the log says why.
 void App::movePortable(bool on) {
+#ifdef __SWITCH__
+  (void)on;
+  showLooks();
+  return;
+#else
   const std::filesystem::path from = saveDir_, to = on ? programDir() : osPreferencesDir(), marker = portableMarker();
   // (a game being sent has its recording open, which could not be moved from under it)
   const auto began = std::chrono::steady_clock::now();
@@ -1237,6 +1349,7 @@ void App::movePortable(bool on) {
   }
   portableLock_ = portableLock(!portable_, dataSize(saveDir_));
   showLooks();
+#endif
 }
 
 }  // namespace encore

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string_view>
+#include <utility>
 
 #include "core/Error.h"
 
@@ -157,6 +158,27 @@ Front::Front(ByteView prg, ByteView module, const Config& config, int returningF
       portableLock_(portableLock), portableError_(portableError) {
   if (prg.size() < 0x400 + 0x4daa0) throw DataError("INTRO.PRG is not the program it should be");
   image_.assign(prg.begin() + 0x400, prg.end());
+#ifdef __SWITCH__
+  // The menu's texts name keyboard keys; on the Switch they name the pad's buttons instead
+  // (SwitchInput's menu mapping). Same lengths, so nothing else in the program moves.
+  // The instructions page goes first: its longer lines contain some of the panel's.
+  static constexpr std::pair<const char*, const char*> kPad[] = {
+      {"F1 - PARTYLAND", "L  - PARTYLAND"}, {"F2 - SPEED DEVILS", "R  - SPEED DEVILS"},
+      {"F3 - BILLION DOLLAR", "ZL - BILLION DOLLAR"}, {"F4 - STONES N BONES", "ZR - STONES N BONES"},
+      {"F5 - OPTIONS MENU", "X  - OPTIONS MENU"}, {"SPACE TO SKIP", "  Y TO SKIP  "},
+      {"ESC TO QUIT", " B TO QUIT "},
+      {"F1 -   PARTY", "L  -   PARTY"}, {"F2 -   SPEED", "R  -   SPEED"},
+      {"F3 - BILLION", "ZL - BILLION"}, {"F4 -  STONES", "ZR -  STONES"},
+      {"F5 - OPTIONS", "X  - OPTIONS"}, {"SPACE - SKIP", "  Y - SKIP  "},
+      {"CURSOR KEYS ", "   D-PAD    "}, {"  ENTER OR  ", "   A OR Y   "},
+      {"  SPACEBAR  ", "            "}, {"ESCAPE QUITS", "  B QUITS   "},
+  };
+  for (const auto& [from, to] : kPad) {
+    const std::size_t n = std::strlen(from);
+    const auto at = std::search(image_.begin(), image_.end(), from, from + n);
+    if (at != image_.end()) std::copy(to, to + n, at);
+  }
+#endif
   for (auto& plane : planes_) plane.assign(0x10000, 0);
   from_.assign(0x10000 * 8, 0);
   if (!music_.load(module)) throw DataError("the menu's music is not a module");

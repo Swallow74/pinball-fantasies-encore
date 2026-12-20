@@ -1,5 +1,118 @@
 #include "platform/Window.h"
 
+#ifdef __SWITCH__
+#include <switch.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+
+#include "core/Log.h"
+
+namespace encore {
+
+Window::~Window() {
+  if (display_ != EGL_NO_DISPLAY) {
+    eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (context_ != EGL_NO_CONTEXT) {
+      eglDestroyContext(display_, context_);
+      context_ = EGL_NO_CONTEXT;
+    }
+    if (surface_ != EGL_NO_SURFACE) {
+      eglDestroySurface(display_, surface_);
+      surface_ = EGL_NO_SURFACE;
+    }
+    eglTerminate(display_);
+    display_ = EGL_NO_DISPLAY;
+  }
+}
+
+bool Window::create(const std::string&, int, int) {
+  display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  if (!display_) {
+    log::error("eglGetDisplay failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  EGLint major = 0, minor = 0;
+  if (!eglInitialize(display_, &major, &minor)) {
+    log::error("eglInitialize failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) {
+    log::error("eglBindAPI(EGL_OPENGL_ES_API) failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  EGLConfig config = nullptr;
+  EGLint numConfigs = 0;
+  static const EGLint framebufferAttributes[] = {
+      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+      EGL_RED_SIZE, 8,
+      EGL_GREEN_SIZE, 8,
+      EGL_BLUE_SIZE, 8,
+      EGL_ALPHA_SIZE, 8,
+      EGL_DEPTH_SIZE, 24,
+      EGL_STENCIL_SIZE, 8,
+      EGL_NONE};
+  if (!eglChooseConfig(display_, framebufferAttributes, &config, 1, &numConfigs) || numConfigs == 0) {
+    log::error("eglChooseConfig failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  surface_ = eglCreateWindowSurface(display_, config, nwindowGetDefault(), nullptr);
+  if (!surface_) {
+    log::error("eglCreateWindowSurface failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  auto makeContext = [&](int maj, int min) -> EGLContext {
+    EGLint contextAttributes[] = {
+        EGL_CONTEXT_MAJOR_VERSION, maj,
+        EGL_CONTEXT_MINOR_VERSION, min,
+        EGL_NONE};
+    return eglCreateContext(display_, config, EGL_NO_CONTEXT, contextAttributes);
+  };
+  context_ = makeContext(3, 2);
+  if (!context_) context_ = makeContext(3, 1);
+  if (!context_) context_ = makeContext(3, 0);
+  if (!context_) {
+    log::error("eglCreateContext failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  if (!eglMakeCurrent(display_, surface_, surface_, context_)) {
+    log::error("eglMakeCurrent failed: " + std::to_string(eglGetError()));
+    return false;
+  }
+  eglSwapInterval(display_, 1);
+  fullscreen_ = true;
+  log::info("EGL initialized: " + std::to_string(major) + "." + std::to_string(minor));
+  return true;
+}
+
+void Window::swap() { eglSwapBuffers(display_, surface_); }
+
+void Window::setFullscreen(bool on) { fullscreen_ = on; }
+
+void Window::setPlaying(bool) {}
+
+void Window::hidePointer(bool) {}
+
+void Window::drawableSize(int& w, int& h) const {
+  NWindow* win = nwindowGetDefault();
+  if (!win) {
+    w = 1280;
+    h = 720;
+    return;
+  }
+  u32 width = 0, height = 0;
+  if (R_SUCCEEDED(nwindowGetDimensions(win, &width, &height))) {
+    w = static_cast<int>(width);
+    h = static_cast<int>(height);
+  } else {
+    w = 1280;
+    h = 720;
+  }
+}
+
+}  // namespace encore
+
+#else
+
 #include "core/Log.h"
 #include "platform/AppIcon.h"
 #ifdef __APPLE__
@@ -90,3 +203,4 @@ void Window::hidePointer(bool hide) {
 void Window::drawableSize(int& w, int& h) const { SDL_GetWindowSizeInPixels(window_, &w, &h); }
 
 }  // namespace encore
+#endif

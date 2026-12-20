@@ -1,6 +1,10 @@
 #include "platform/DataLocator.h"
 
+#ifdef __SWITCH__
+#include <switch.h>
+#else
 #include <SDL3/SDL.h>
+#endif
 #include <cctype>
 #include <cstdlib>
 #include <optional>
@@ -47,14 +51,24 @@ std::optional<std::filesystem::path> locateGameData(const std::optional<std::fil
 std::filesystem::path preferencesDir() { return portableMode() ? programDir() : osPreferencesDir(); }
 
 std::filesystem::path osPreferencesDir() {
+#ifdef __SWITCH__
+  const std::filesystem::path dir("sdmc:/switch/pinball-fantasies-encore");
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  return dir;
+#else
   char* base = SDL_GetPrefPath("Encore", "Pinball Fantasies");
   if (!base) return {};
   std::filesystem::path path(base);
   SDL_free(base);
   return path;
+#endif
 }
 
 std::filesystem::path programDir() {
+#ifdef __SWITCH__
+  return std::filesystem::path("sdmc:/switch/pinball-fantasies-encore");
+#else
   const char* base = SDL_GetBasePath();
   std::filesystem::path dir = base ? std::filesystem::path(base) : std::filesystem::current_path();
   if (!dir.has_filename()) dir = dir.parent_path();  // (SDL's ends in a separator)
@@ -66,13 +80,18 @@ std::filesystem::path programDir() {
     return dir.parent_path().parent_path().parent_path();
 #endif
   return dir;
+#endif
 }
 
 std::filesystem::path portableMarker() { return programDir() / "portable.txt"; }
 
 bool portableMode() {
+#ifdef __SWITCH__
+  return false;
+#else
   std::error_code ec;
   return std::filesystem::exists(portableMarker(), ec);
+#endif
 }
 
 namespace {
@@ -108,6 +127,11 @@ bool inAppFolder(const std::filesystem::path& dir) {
 }  // namespace
 
 PortableLock portableLock(bool turningOn, std::uintmax_t bytes) {
+#ifdef __SWITCH__
+  (void)turningOn;
+  (void)bytes;
+  return PortableLock::ReadOnly;
+#else
   const std::filesystem::path program = programDir();
 #ifdef __APPLE__
   // A quarantined application is run from a hidden copy, read-only and somewhere else each
@@ -124,19 +148,28 @@ PortableLock portableLock(bool turningOn, std::uintmax_t bytes) {
   // room for it, and some to spare)
   if (const auto free = freeSpace(target); free && *free < bytes + bytes / 20 + (16u << 20)) return PortableLock::NoSpace;
   return PortableLock::None;
+#endif
 }
 
 void reportMissingGameData() {
+#ifdef __SWITCH__
+  log::error("The original Pinball Fantasies files were not found. Put INTRO.PRG, TABLE1..4.PRG and the MOD files in " + gameDataDir().string());
+#else
   const std::string msg =
       "The original Pinball Fantasies files were not found.\n\n"
       "This game reads the artwork, music and tables from your own copy of the 1994\n"
       "MS-DOS release. Put INTRO.PRG, TABLE1..4.PRG and the MOD files in:\n\n" +
       gameDataDir().string() + "\n\nor start the game with:  --data /path/to/pinball";
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Pinball Fantasies", msg.c_str(), nullptr);
+#endif
 }
 
 void reportError(const std::string& message) {
+#ifdef __SWITCH__
+  log::error(message);
+#else
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Pinball Fantasies: Encore!", message.c_str(), nullptr);
+#endif
 }
 
 }  // namespace encore

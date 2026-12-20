@@ -27,3 +27,10 @@ re/*
 server/node_modules/
 server/.wrangler/
 server/.dev.vars
+# Switch port: build outputs and locally extracted devkitPro packages
+*.nro
+*.elf
+*.nacp
+portlibs/
+switch/
+!romfs/font.png

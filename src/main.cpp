@@ -4,6 +4,9 @@
 #ifdef _WIN32
 #include <SDL3/SDL_main.h>
 #endif
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -48,6 +51,23 @@ void usage() {
 
 int main(int argc, char** argv) {
   encore::AppOptions options;
+#ifdef __SWITCH__
+  if (R_FAILED(romfsInit())) {
+    std::fprintf(stderr, "romfsInit failed\n");
+    return 1;
+  }
+  std::error_code ec;
+  if (std::filesystem::exists("romfs:/fantasy/INTRO.PRG", ec)) {
+    options.dataDir = std::filesystem::path("romfs:/fantasy");
+  } else {
+    options.dataDir = std::filesystem::path("sdmc:/switch/pinball-fantasies-encore/fantasy");
+  }
+  if (std::filesystem::exists("romfs:/hd/slide1.png", ec)) {
+    options.hdDir = std::filesystem::path("romfs:/hd");
+  } else if (std::filesystem::exists("sdmc:/switch/pinball-fantasies-encore/hd/slide1.png", ec)) {
+    options.hdDir = std::filesystem::path("sdmc:/switch/pinball-fantasies-encore/hd");
+  }
+#endif
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
@@ -84,5 +104,9 @@ int main(int argc, char** argv) {
     else if (std::error_code ec; a[0] != '-' && std::filesystem::is_regular_file(a, ec)) options.replays.push_back(a);
     else { usage(); return 2; }
   }
-  return encore::App(std::move(options)).run();
+  const int rc = encore::App(std::move(options)).run();
+#ifdef __SWITCH__
+  romfsExit();
+#endif
+  return rc;
 }

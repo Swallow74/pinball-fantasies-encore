@@ -21,10 +21,15 @@
 #include "engine/game/Front.h"
 #include "platform/AudioDevice.h"
 #include "platform/Window.h"
+#ifdef __SWITCH__
+#include "platform/SwitchInput.h"
+#endif
 #include "core/Keys.h"
 #include "engine/game/TableGame.h"
 
+#ifndef __SWITCH__
 union SDL_Event;
+#endif
 
 namespace encore {
 
@@ -83,8 +88,13 @@ class App {
   void endClip();
   void newGame();
   void saveRecording();
+#ifndef __SWITCH__
   bool windowEvent(const SDL_Event& e);
+#endif
+#ifndef __SWITCH__
   void handleKey(const SDL_Event& e);
+#endif
+  void handleKeyEvent(Key k, bool down);
   /// The frame's size, and how many of its last rows are a table's dot display (0: none).
   void resizeFrame(int width, int height, double pixelAspect, int displayRows = 0);
   void setCrt(bool on);
@@ -109,6 +119,9 @@ class App {
   GameFiles files_;
   Config config_;
   Window window_;
+#ifdef __SWITCH__
+  SwitchInput switchInput_;
+#endif
   Renderer renderer_;
   AudioDevice audio_;
   Framebuffer frame_;
@@ -136,7 +149,9 @@ class App {
   int frameCounter_ = 0;
   Bytes tablePrg_, tableMod_;  ///< the open table's files, for a table of its own per game
   bool recordingSaved_ = false;  ///< the open table's game has been kept
+#ifndef __SWITCH__
   std::unique_ptr<ScoreSender> sender_;
+#endif
   // A recording being played: the table's keys come from it until its last frame.
   std::optional<encore::Recording> replay_;
   std::size_t replayNext_ = 0;  ///< its next event
